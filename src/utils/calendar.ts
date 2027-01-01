@@ -110,7 +110,7 @@ export const getTimeSlotInterviews = (
             const endTime = new Date(interview.endTime);
 
             return (
-                currentSlotTime >= startTime.getTime() &&
+                currentSlotTime + slotDuration > startTime.getTime() &&
                 currentSlotTime < endTime.getTime() &&
                 startTime.getDate() === checkDate.getDate() &&
                 startTime.getMonth() === checkDate.getMonth() &&
@@ -121,8 +121,8 @@ export const getTimeSlotInterviews = (
             const startTime = new Date(interview.startTime);
             const endTime = new Date(interview.endTime);
 
-            const isStart = currentSlotTime === startTime.getTime();
-            const isEnd = currentSlotTime === endTime.getTime() - slotDuration;
+            const isStart = currentSlotTime <= startTime.getTime();
+            const isEnd = currentSlotTime >= endTime.getTime() - slotDuration;
 
             // 使用面試唯一識別符來確定顏色
             const interviewKey = `${interview.interviewees.map((idx) => idx.id).join("-")}-${interview.startTime}`;
@@ -157,8 +157,8 @@ export const getTimeSlotInterviewsWithPreprocess = (
         const startTime = new Date(interview.startTime);
         const endTime = new Date(interview.endTime);
 
-        const isStart = currentSlotTime === startTime.getTime();
-        const isEnd = currentSlotTime === endTime.getTime() - slotDuration;
+        const isStart = currentSlotTime <= startTime.getTime();
+        const isEnd = currentSlotTime >= endTime.getTime() - slotDuration;
 
         // 使用面試唯一識別符來確定顏色
         const interviewKey = `${interview.interviewees.map((idx) => idx.id).join("-")}-${interview.startTime}`;

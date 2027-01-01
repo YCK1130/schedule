@@ -9,6 +9,7 @@ import {
     getTimeSlotInterviews,
     getTimeSlotInterviewsWithPreprocess
 } from "../../utils/calendar";
+import { floorToHalfHour } from "../../utils/timeUtils";
 import CalendarTimeSlot from "./CalendarTimeSlot";
 
 const CalendarGrid: React.FC = () => {
@@ -23,6 +24,18 @@ const CalendarGrid: React.FC = () => {
 
     // 為每個面試分配一個唯一的顏色索引
     const interviewColors = useMemo(() => generateInterviewColorMap(scheduledInterviews), [scheduledInterviews]);
+
+    // 每位面試官扣除已排場次後，仍有空的日曆格子
+    const remainingInterviewerSlots = useMemo(
+        () =>
+            new Map(
+                unmatchedResults?.interviewers.map((i) => [
+                    i.id,
+                    new Set([i.availability].flat().map((slot) => floorToHalfHour(new Date(slot.split("/")[0])).getTime())),
+                ])
+            ),
+        [unmatchedResults]
+    );
 
     // 時間槽
     const timeSlots = useMemo(() => generateTimeSlots(earliestTime, latestTime), [earliestTime, latestTime]);
@@ -53,10 +66,9 @@ const CalendarGrid: React.FC = () => {
         let relevantInterviewees = availableInterviewees;
 
         if (viewMode === "unmatched" && unmatchedResults) {
-            // 如果是「未排程」視圖，只顯示未匹配的面試官和面試者
-            const unmatchedInterviewerIds = new Set(unmatchedResults.interviewers.map((i) => i.id));
+            // 如果是「未排程」視圖，只顯示面試官的剩餘時段和未匹配的面試者
             const unmatchedIntervieweeIds = new Set(unmatchedResults.interviewees.map((i) => i.id));
-            relevantInterviewers = availableInterviewers.filter((i) => unmatchedInterviewerIds.has(i.id));
+            relevantInterviewers = availableInterviewers.filter((i) => remainingInterviewerSlots.get(i.id)?.has(slotData.date.getTime()));
             relevantInterviewees = availableInterviewees.filter((i) => unmatchedIntervieweeIds.has(i.id));
             // console.debug("unmatched",relevantInterviewees)
         }

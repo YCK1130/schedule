@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useRef, useState } from "react";
+import React, { createContext, useContext, useState } from "react";
 import type { GroupRestriction, Interviewee, Interviewer, ScheduledInterview, UnmatchedResult } from "../types";
 import { scheduleInterviews } from "../utils/algos/schedule";
 import { checkConflict } from "../utils/schedulerUtils";
@@ -32,14 +32,7 @@ export const SchedulingProvider: React.FC<{
     setUnmatchedResults: React.Dispatch<React.SetStateAction<UnmatchedResult | null>>;
     setLoading: React.Dispatch<React.SetStateAction<boolean>>;
 }> = ({ children, interviewers, interviewees, setScheduledInterviews, setUnmatchedResults, setLoading }) => {
-    const restrictionResultsRef = useRef<{
-        results: Map<string, { min: number; max: number }>;
-        lastUpdated: number;
-    }>({
-        results: new Map(),
-        lastUpdated: 0,
-    });
-    const { preprocessedSlots,setViewMode } = useDataSave();
+    const { setViewMode } = useDataSave();
 
     // 使用一個新的狀態來儲存多個限制條件
     const [groupRestrictions, setGroupRestrictions] = useState<{
@@ -64,35 +57,19 @@ export const SchedulingProvider: React.FC<{
     });
 
     const generateSchedule = () => {
-        // 使用緩存的限制檢查結果
-        let checkResult;
-        if (restrictionResultsRef.current.lastUpdated > 0) {
-            checkResult = {
-                results: restrictionResultsRef.current.results,
-                conflict: false,
-            };
-        } else {
-            checkResult = checkConflict(groupRestrictions);
-            if (checkResult.results) {
-                restrictionResultsRef.current = {
-                    results: checkResult.results,
-                    lastUpdated: Date.now(),
-                };
-            }
-        }
-
-        if (!checkResult.results && checkResult.conflict) {
-            console.error("群組限制檢查失敗：", checkResult.conflict);
+        const checkResult = checkConflict(groupRestrictions);
+        if (checkResult.conflict) {
+            alert(`限制條件衝突，無法排程：${checkResult.reason}`);
             return;
         }
-        
+
         console.debug("開始排程...");
         setLoading(true);
         setViewMode("scheduled")
         // 使用 setTimeout 將計算過程放到下一個事件迴圈，使 React 有機會先渲染 loading 狀態
         setTimeout(() => {
             try {
-                const result = scheduleInterviews(interviewers, interviewees, checkResult.results, preprocessedSlots);
+                const result = scheduleInterviews(interviewers, interviewees, checkResult.results);
                 console.debug("排程結果：", result);
                 setScheduledInterviews(result.interviews);
                 setUnmatchedResults(result.unmatched);
@@ -106,12 +83,6 @@ export const SchedulingProvider: React.FC<{
     };
 
     const updateGroupRestriction = (groupId: string, restrictionIndex: number, restriction: Partial<GroupRestriction>) => {
-        // 每次更新限制參數時，重置限制檢查結果的快取
-        restrictionResultsRef.current = {
-            results: new Map(),
-            lastUpdated: 0,
-        };
-
         setGroupRestrictions((prev) => {
             const updatedRestrictions = prev[groupId].map((r, i) => {
                 if (i === restrictionIndex) {
@@ -151,12 +122,6 @@ export const SchedulingProvider: React.FC<{
             value={{
                 groupRestrictions,
                 addRestriction: (groupId) => {
-                    // 新增限制時，清除快取
-                    restrictionResultsRef.current = {
-                        results: new Map(),
-                        lastUpdated: 0,
-                    };
-
                     setGroupRestrictions((prev) => {
                         const newRestriction: GroupRestriction = {
                             minCount: 1,
@@ -171,12 +136,6 @@ export const SchedulingProvider: React.FC<{
                     });
                 },
                 removeRestriction: (groupId, index) => {
-                    // 移除限制時，清除快取
-                    restrictionResultsRef.current = {
-                        results: new Map(),
-                        lastUpdated: 0,
-                    };
-
                     setGroupRestrictions((prev) => {
                         if (prev[groupId].length <= 1) {
                             return prev;

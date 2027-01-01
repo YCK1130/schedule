@@ -33,36 +33,11 @@ export const formatTimeSlots = (timeString: string): string[] => {
             // 處理 "7/31 20:00 - 21:00" 或 "7/31 20:00 ~ 21:00" 等類似格式
             // 支援多種分隔符號: "-", "~", "～", "－"
             const separators = ["-", "~", "～", "－"];
-            const weekDays = ["日", "一", "二", "三", "四", "五", "六", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-            const parentheses = [["（", "）"], ["(", ")"]];
             let dateTime = "";
             let endTime = "";
-            let slotCopy = slot;
-            
-            // 處理帶括號的星期信息
-            for (const [open, close] of parentheses) {
-                if (slotCopy.includes(open) && slotCopy.includes(close)) {
-                    const parts = slotCopy.split(open);
-                    if (parts.length > 1) {
-                        const afterOpen = parts[1];
-                        const closeParts = afterOpen.split(close);
-                        if (closeParts.length > 1) {
-                            // 將括號內的內容移除，但保留其他部分
-                            slotCopy = parts[0] + closeParts.slice(1).join(close);
-                        }
-                    }
-                    break;
-                }
-            }
+            // 移除星期資訊，例如 "(一)"、"（Mon）"、"一"
+            let slotCopy = slot.replace(/[（(][^）)]*[）)]/g, " ").replace(/[日一二三四五六]|Sun|Mon|Tue|Wed|Thu|Fri|Sat/g, " ");
 
-            // 處理不帶括號的星期信息
-            for (const weekDay of weekDays) {
-                if (slotCopy.includes(weekDay)) {
-                    slotCopy = slotCopy.replace(weekDay, "").trim();
-                    break;
-                }
-            }
-            
             // 確保所有多餘的空格被移除
             slotCopy = slotCopy.replace(/\s+/g, " ").trim();
             
@@ -91,18 +66,32 @@ export const formatTimeSlots = (timeString: string): string[] => {
                     const [startHour, startMinute] = startTime.split(":");
                     startDateTime.setHours(parseInt(startHour), parseInt(startMinute), 0, 0);
 
-                    // 創建結束時間
+                    // 創建結束時間，結束日期可省略，例如: "21:00" 或 "7/31 21:00"
+                    const endParts = endTime.split(" ");
+                    const endClock = endParts[endParts.length - 1];
+                    const endDate = endParts.length > 1 ? endParts[0] : "";
                     const endDateTime = new Date(startDateTime);
-                    const [endHour, endMinute] = endTime.split(":");
+                    if (endDate) {
+                        const [endMonth, endDay] = endDate.split("/");
+                        endDateTime.setMonth(parseInt(endMonth) - 1, parseInt(endDay));
+                    }
+                    const [endHour, endMinute] = endClock.split(":");
                     endDateTime.setHours(parseInt(endHour), parseInt(endMinute), 0, 0);
 
-                    // 確保結束時間晚於開始時間
                     if (endDateTime <= startDateTime) {
-                        // 如果結束時間早於或等於開始時間，可能是跨越午夜的情況
-                        // 將結束時間調整到下一天
-                        if (parseInt(endHour) < parseInt(startHour)) {
+                        if (!endDate && parseInt(endHour) < parseInt(startHour)) {
+                            // 沒有寫結束日期且結束時間較早，視為跨越午夜
                             endDateTime.setDate(endDateTime.getDate() + 1);
+                        } else if (endDate && endDateTime.getMonth() === 0 && startDateTime.getMonth() === 11) {
+                            // 跨年，例如 "12/31 22:00 - 1/1 01:00"
+                            endDateTime.setFullYear(endDateTime.getFullYear() + 1);
                         }
+                    }
+
+                    // 無效或結束不晚於開始的時段不可用
+                    if (!(endDateTime > startDateTime)) {
+                        console.error(`無法解析時間格式: ${slot}`);
+                        return [];
                     }
 
                     // 計算時間差（毫秒）
@@ -137,14 +126,25 @@ export const formatDateToString = (date: Date): string => {
 };
 
 /**
+ * 輔助函數：往前取整到半小時，對應日曆的格子
+ */
+export const floorToHalfHour = (date: Date): Date => {
+    const floored = new Date(date);
+    floored.setMinutes(floored.getMinutes() < 30 ? 0 : 30, 0, 0);
+    return floored;
+};
+
+/**
  * 輔助函數：將長時間段拆分為每小時一個的時間段
  */
 export const splitIntoHourlySlots = (startDate: Date, endDate: Date): string[] => {
     const slots: string[] = [];
     const currentSlotStart = new Date(startDate);
     
-    // [0820] 調整為整點配對
-    currentSlotStart.setMinutes(0, 0, 0);
+    // [0820] 調整為整點配對，非整點開始時往後取整，避免排到可用時間之前
+    if (currentSlotStart.getMinutes() > 0 || currentSlotStart.getSeconds() > 0) {
+        currentSlotStart.setHours(currentSlotStart.getHours() + 1, 0, 0, 0);
+    }
     while (currentSlotStart < endDate) {
         // 創建當前時間段的結束時間（開始時間 + 1小時）
         const currentSlotEnd = new Date(currentSlotStart);
@@ -162,7 +162,13 @@ export const splitIntoHourlySlots = (startDate: Date, endDate: Date): string[] =
         // currentSlotStart.setMinutes(currentSlotStart.getMinutes() + 30);
         currentSlotStart.setMinutes(currentSlotEnd.getMinutes() + 60);
     }
-    
+
+    // 容不下整點時段（例如 10:30 - 11:45）時，從實際開始時間取一小時
+    const firstHourEnd = new Date(startDate.getTime() + 60 * 60 * 1000);
+    if (slots.length === 0 && firstHourEnd <= endDate) {
+        slots.push(`${formatDateToString(startDate)}/${formatDateToString(firstHourEnd)}`);
+    }
+
     return slots;
 };
 

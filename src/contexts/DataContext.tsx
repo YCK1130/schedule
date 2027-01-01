@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import type { GroupType, Interviewee, Interviewer, ScheduledInterview, UnmatchedResult, ViewMode } from "../types";
 import { getPositionsFromParticipants } from "../utils/positionUtils";
+import { floorToHalfHour } from "../utils/timeUtils";
 
 interface SlotData {
     date: Date;
@@ -124,48 +125,24 @@ export const DataSaveProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             if (!interviewer.availability || !Array.isArray(interviewer.availability)) return;
             interviewer.availability.forEach((slot) => {
                 if (!slot.includes("/") && !slot.includes(":")) return;
-                const [startTime, _] = slot.split("/");
-                const startDate = new Date(startTime);
-                // const endDate = new Date(endTime);
-                // while (startDate.getTime() < endDate.getTime()) {
-                // }
-                const sHour = startDate.getHours();
-                const sMinute = startDate.getMinutes();
-                const key = getSlotKey(startDate, sHour, Math.round(sMinute / 60 + 1e-3) * 30);
-                startDate.setMinutes(startDate.getMinutes() + 30);
-                const originalSlot = newSlots.get(key);
-                originalSlot?.availableInterviewers.push(interviewer);
+                const start = floorToHalfHour(new Date(slot.split("/")[0]));
+                newSlots.get(getSlotKey(start, start.getHours(), start.getMinutes()))?.availableInterviewers.push(interviewer);
             });
         });
         interviewees.forEach((interviewee) => {
             if (!interviewee.availability || !Array.isArray(interviewee.availability)) return;
             interviewee.availability.forEach((slot) => {
                 if (!slot.includes("/") && !slot.includes(":")) return;
-                const [startTime, _] = slot.split("/");
-                const startDate = new Date(startTime);
-                // const endDate = new Date(endTime);
-                // while (startDate.getTime() < endDate.getTime()) {
-                // }
-                const sHour = startDate.getHours();
-                const sMinute = startDate.getMinutes();
-                const key = getSlotKey(startDate, sHour, Math.round(sMinute / 60 + 1e-3) * 30);
-                startDate.setMinutes(startDate.getMinutes() + 30);
-                const originalSlot = newSlots.get(key);
-                originalSlot?.availableInterviewees.push(interviewee);
+                const start = floorToHalfHour(new Date(slot.split("/")[0]));
+                newSlots.get(getSlotKey(start, start.getHours(), start.getMinutes()))?.availableInterviewees.push(interviewee);
             });
         });
         scheduledInterviews.forEach((interview) => {
-            const startTime = new Date(interview.startTime);
+            const current = floorToHalfHour(new Date(interview.startTime));
             const endTime = new Date(interview.endTime);
-            while (startTime.getTime() < endTime.getTime()) {
-                const sHour = startTime.getHours();
-                const sMinute = startTime.getMinutes();
-                const key = getSlotKey(startTime, sHour, Math.round(sMinute / 60 + 1e-3) * 30);
-                startTime.setMinutes(startTime.getMinutes() + 30);
-                const originalSlot = newSlots.get(key);
-                if (originalSlot) {
-                    originalSlot.scheduledInterviews.push(interview);
-                }
+            while (current.getTime() < endTime.getTime()) {
+                newSlots.get(getSlotKey(current, current.getHours(), current.getMinutes()))?.scheduledInterviews.push(interview);
+                current.setMinutes(current.getMinutes() + 30);
             }
         });
 

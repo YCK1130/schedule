@@ -1,4 +1,4 @@
-import { cloneDeep } from "lodash";
+import cloneDeep from "lodash/cloneDeep.js";
 import Papa from "papaparse";
 import { v4 as uuid } from "uuid";
 import * as XLSX from "xlsx";
@@ -78,6 +78,7 @@ export const handleFileUpload = async (
         if (file.name.endsWith(".csv")) {
             Papa.parse(file, {
                 header: true,
+                skipEmptyLines: "greedy",
                 complete: (results) => {
                     onDataLoaded(formatData(results.data as any));
                 },

@@ -1,19 +1,4 @@
-import type { GroupRestriction, Interviewee, Interviewer, ScheduledInterview } from "../types";
-
-// 定義預處理的資料結構介面
-export interface SlotData {
-    date: Date;
-    hour: number;
-    minute: number;
-    availableInterviewers: Interviewer[];
-    availableInterviewees: Interviewee[];
-    scheduledInterviews: ScheduledInterview[];
-}
-
-export interface PreprocessedSlots {
-    byDateAndTime: Map<string, SlotData>;
-    initialized: boolean;
-}
+import type { GroupRestriction, GroupType, Interviewee, Interviewer, ScheduledInterview } from "../types";
 
 export interface ScheduleResult {
     interviews: ScheduledInterview[];
@@ -49,136 +34,131 @@ export const getRestrictionRange = (restrictions: GroupRestriction[], position: 
     return { min, max, conflict: max < min };
 };
 
+// 取兩個範圍的交集
+export const intersectRange = (a: { min: number; max: number }, b: { min: number; max: number } = a) => ({
+    min: Math.max(a.min, b.min),
+    max: Math.min(a.max, b.max),
+});
+
 export const checkConflict = (restrictions: {
     [key: string]: GroupRestriction[];
 }): { valid: boolean; reason: string; conflict: boolean; results: Map<string, { min: number; max: number }> } => {
-    const tagetSet = new Map<string, { min: number; max: number }>();
-    let reasonString = "";
-    for (const key in restrictions) {
-        const group = restrictions[key];
-        for (const item of group) {
-            const { targetPosition } = item;
-            if (!tagetSet.has(targetPosition)) {
-                const result = getRestrictionRange(restrictions[key], targetPosition);
-                if (result.conflict) {
-                    reasonString = `${reasonString}; ${key}:${targetPosition} 條件設置衝突`;
-                    continue;
-                }
-                tagetSet.set(`${key}:${targetPosition}`, { min: result.min, max: result.max });
+    const results = new Map<string, { min: number; max: number }>();
+    const reasons: string[] = [];
+    for (const group in restrictions) {
+        const label = group === "interviewers" ? "面試官" : "應試者";
+        const positions = new Set(restrictions[group].map((r) => r.targetPosition));
+        let positionMinSum = 0;
+        for (const position of positions) {
+            const { min, max, conflict } = getRestrictionRange(restrictions[group], position);
+            if (conflict) {
+                reasons.push(`${label}「${position}」的最小值 ${min} 大於最大值 ${max}`);
             }
+            if (position !== "所有") positionMinSum += min;
+            results.set(`${group}:${position}`, { min, max });
+        }
+        const total = results.get(`${group}:所有`) ?? { min: 1, max: MAX_NUMBER };
+        const totalMax = total.max;
+        if (group === "interviewees") {
+            // 應試者同一場職位相同，因此各職位的限制分別與「所有」比對
+            for (const position of positions) {
+                const range = results.get(`${group}:${position}`)!;
+                const { min, max } = intersectRange(total, range);
+                if (position !== "所有" && min > max && range.min <= range.max && total.min <= total.max) {
+                    reasons.push(`${label}「${position}」的限制與「所有」的限制無法同時成立`);
+                }
+            }
+        } else if (positionMinSum > totalMax) {
+            reasons.push(`${label}各職位最小值總和 ${positionMinSum} 大於「所有」的最大值 ${totalMax}`);
         }
     }
-    if (reasonString.length === 0) return { valid: true, reason: "無衝突", conflict: false, results: tagetSet };
-    reasonString = reasonString.slice(2);
-    return { valid: false, reason: reasonString, conflict: true, results: {} as Map<string, { min: number; max: number }> };
+    if (reasons.length === 0) return { valid: true, reason: "無衝突", conflict: false, results };
+    return { valid: false, reason: reasons.join("; "), conflict: true, results: new Map() };
 };
 
+export interface GroupLimits {
+    total: { min: number; max: number };
+    byPosition: Map<string, { min: number; max: number }>;
+}
+
+/**
+ * 從限制條件中取出單一群組的總數限制與各職位限制
+ */
+export const getGroupLimits = (restrictions: Map<string, { min: number; max: number }>, group: GroupType): GroupLimits => {
+    const limits: GroupLimits = { total: { min: 1, max: MAX_NUMBER }, byPosition: new Map() };
+    restrictions.forEach((range, key) => {
+        if (!key.startsWith(`${group}:`)) return;
+        const position = key.slice(group.length + 1);
+        if (position === "所有") limits.total = range;
+        else limits.byPosition.set(position, range);
+    });
+    return limits;
+};
+
+/**
+ * 依候選人順序挑人，直到總人數（含 existing）達到 target，且不超過各職位上限。只回傳新挑選的人。
+ */
+export const pickParticipants = <T extends { id: string; position?: string }>(
+    candidates: T[],
+    limits: GroupLimits,
+    target: number,
+    existing: { id: string; position?: string }[] = []
+): T[] => {
+    const counts = new Map<string, number>();
+    const count = (position?: string) => counts.set(`${position}`, (counts.get(`${position}`) || 0) + 1);
+    existing.forEach((person) => count(person.position));
+
+    const picked: T[] = [];
+    for (const person of candidates) {
+        if (existing.length + picked.length >= target) break;
+        const max = limits.byPosition.get(`${person.position}`)?.max ?? MAX_NUMBER;
+        if ((counts.get(`${person.position}`) || 0) >= max) continue;
+        picked.push(person);
+        count(person.position);
+    }
+    return picked;
+};
+
+/**
+ * 檢查候選人能否組成一場面試，並挑出人選。候選人的順序即優先順序。
+ * 面試官只挑到最小值（之後再補滿），應試者則盡量挑到最大值。
+ */
 export const checkRestrictions = (
     restrictions: Map<string, { min: number; max: number }>,
     interviewers: Interviewer[],
-    interviewees: Interviewee[],
-    interviews: ScheduledInterview[]
+    interviewees: Interviewee[]
 ): { valid: boolean; reason: string; interviewers: Interviewer[]; interviewees: Interviewee[] } => {
-    const interviewerAssignmentCounts = countInterviewerAssignments(interviews, interviewers);
-    const sortedInterviewers = [...interviewers].sort((a, b) => {
-        // 首先按照已分配的面試次數排序（優先選擇分配次數少的）
-        const aCount = interviewerAssignmentCounts.get(a.id) || 0;
-        const bCount = interviewerAssignmentCounts.get(b.id) || 0;
-        if (aCount !== bCount) return aCount - bCount;
+    const select = <T extends Interviewer | Interviewee>(group: GroupType, candidates: T[]): { picked: T[]; reason: string } => {
+        const label = group === "interviewers" ? "面試官" : "應試者";
+        const limits = getGroupLimits(restrictions, group);
 
-        // 次數相同時，按照可用時間段數量排序（優先選擇時間段少的）
-        return a.availability.length - b.availability.length;
-    });
-    const sortedInterviewees = [...interviewees].sort((a, b) => {
-        return a.availability.length - b.availability.length;
-    });
+        // 先滿足各職位的最小值
+        const required: T[] = [];
+        for (const [position, { min }] of limits.byPosition) {
+            const matched = candidates.filter((person) => person.position === position).slice(0, min);
+            if (matched.length < min) {
+                return { picked: [], reason: `${label} ${position} 數量不合, ${matched.length} < ${min}` };
+            }
+            required.push(...matched);
+        }
+        if (required.length > limits.total.max) {
+            return { picked: [], reason: `${label} 所有 數量不合, ${required.length} > ${limits.total.max}` };
+        }
 
-    const validInterviewersMap = new Map<string, Interviewer[]>();
-    const validIntervieweesMap = new Map<string, Interviewee[]>();
-    restrictions = new Map<string, { min: number; max: number }>(restrictions);
-    let shouldInterviewersNumber = interviewers.length;
-    let shouldIntervieweesNumber = interviewees.length;
-    if (!restrictions.has("interviewers:所有")) {
-        restrictions.set("interviewers:所有", { min: 1, max: MAX_NUMBER });
-    }
-    if (!restrictions.has("interviewees:所有")) {
-        restrictions.set("interviewees:所有", { min: 1, max: MAX_NUMBER });
-    }
-    let fail = false;
-    let failResult = { valid: false, reason: "", interviewers: [] as Interviewer[], interviewees: [] as Interviewee[] };
-    restrictions.forEach((value, key) => {
-        if (fail) return;
-        const [group, position] = key.split(":");
-        const { min, max } = value;
-        if (group === "interviewers") {
-            const numTargets = sortedInterviewers.filter((interviewer) => interviewer.position === position || position === "所有");
-            const interviewersCount = Math.min(numTargets.length, max);
-            if (interviewersCount < min) {
-                fail = true;
-                failResult = {
-                    valid: false,
-                    reason: `面試官 ${position} 數量不合, ${interviewersCount} < ${min}`,
-                    interviewers: [] as Interviewer[],
-                    interviewees: [] as Interviewee[],
-                };
-            }
-            // return { valid: false, reason: `面試官 ${position} 數量不合`, interviewers: [] as Interviewer[], interviewees: [] as Interviewee[] };
-            else if (position !== "所有") {
-                // const selectedInterviewers = sortedInterviewers
-                //     .filter((interviewer) => interviewer.position === position)
-                //     .slice(0, interviewersCount);
-                validInterviewersMap.set(position, numTargets.slice(0, interviewersCount));
-            } else {
-                shouldInterviewersNumber = min;
-            }
-        } else if (group === "interviewees") {
-            const numTargets = sortedInterviewees.filter((interviewee) => interviewee.position === position || position === "所有");
-            const intervieweesCount = Math.min(numTargets.length, max);
-            if (intervieweesCount < min) {
-                fail = true;
-                failResult = {
-                    valid: false,
-                    reason: `應試者 ${position} 數量不合, ${intervieweesCount} < ${min}`,
-                    interviewers: [] as Interviewer[],
-                    interviewees: [] as Interviewee[],
-                };
-            } else if (position !== "所有") {
-                // const selectedInterviewees = interviewees.filter((interviewee) => interviewee.position === position);
-                validIntervieweesMap.set(position, numTargets.slice(0, intervieweesCount));
-            } else {
-                shouldIntervieweesNumber = intervieweesCount;
-            }
+        const target = group === "interviewers" ? limits.total.min : limits.total.max;
+        const rest = candidates.filter((person) => !required.includes(person));
+        const picked = [...required, ...pickParticipants(rest, limits, target, required)];
+        if (picked.length < limits.total.min) {
+            return { picked: [], reason: `${label} 所有 數量不合, ${picked.length} < ${limits.total.min}` };
         }
-    });
-    if (fail) {
-        return failResult;
-    }
-    const interviewersResults = [...validInterviewersMap.entries()].reduce((acc, cur) => [...acc, ...cur[1]], [] as Interviewer[]);
-    const intervieweesResults = [...validIntervieweesMap.entries()].reduce((acc, cur) => [...acc, ...cur[1]], [] as Interviewee[]);
-    let count = 0;
-    while (interviewersResults.length < shouldInterviewersNumber) {
-        if (count >= interviewers.length) {
-            return { valid: false, reason: `面試官數量不合`, interviewers: [] as Interviewer[], interviewees: [] as Interviewee[] };
-        }
-        if (interviewersResults.includes(interviewers[count]) || validInterviewersMap.has(`${interviewers[count]?.position}`)) {
-            count++;
-            continue;
-        }
-        interviewersResults.push(interviewers[count]);
-    }
-    count = 0;
-    while (intervieweesResults.length < shouldIntervieweesNumber) {
-        if (count >= interviewees.length) {
-            return { valid: false, reason: `應試者數量不合`, interviewers: [] as Interviewer[], interviewees: [] as Interviewee[] };
-        }
-        if (intervieweesResults.includes(interviewees[count])  || validIntervieweesMap.has(`${interviewers[count]?.position}`)) {
-            count++;
-            continue;
-        }
-        intervieweesResults.push(interviewees[count]);
-    }
+        return { picked, reason: "" };
+    };
 
-    return { valid: true, reason: ``, interviewers: interviewersResults, interviewees: intervieweesResults };
+    const interviewerResult = select("interviewers", interviewers);
+    const intervieweeResult = select("interviewees", interviewees);
+    const reason = interviewerResult.reason || intervieweeResult.reason;
+    if (reason) return { valid: false, reason, interviewers: [], interviewees: [] };
+    return { valid: true, reason: "", interviewers: interviewerResult.picked, interviewees: intervieweeResult.picked };
 };
 
 export const parseTimeSlot = (slot: string) => {
@@ -186,68 +166,11 @@ export const parseTimeSlot = (slot: string) => {
     return { start: new Date(start), end: new Date(end) };
 };
 
-// 檢查時段是否重疊（更寬鬆的條件）
+// 檢查時段是否重疊
 export const isOverlapping = (slot1: string, slot2: string) => {
-    try {
-        const time1 = parseTimeSlot(slot1);
-        const time2 = parseTimeSlot(slot2);
-
-        // 如果兩個時段在同一天，並且有重疊的部分，則返回true
-        const isSameDay =
-            time1.start.getFullYear() === time2.start.getFullYear() &&
-            time1.start.getMonth() === time2.start.getMonth() &&
-            time1.start.getDate() === time2.start.getDate();
-
-        return isSameDay && time1.start < time2.end && time2.start < time1.end;
-    } catch (error) {
-        console.error("解析時間段失敗:", slot1, slot2, error);
-        return false;
-    }
-};
-
-// 檢查兩個時間段是否完全相同
-export const isSameTimeSlot = (slot1: string, slot2: string) => {
-    try {
-        const time1 = parseTimeSlot(slot1);
-        const time2 = parseTimeSlot(slot2);
-
-        // 如果兩個時段在同一天，並且有重疊的部分，則返回true
-        const isSameDay =
-            time1.start.getFullYear() === time2.start.getFullYear() &&
-            time1.start.getMonth() === time2.start.getMonth() &&
-            time1.start.getDate() === time2.start.getDate();
-
-        return isSameDay && time1.start === time2.start && time2.end === time1.end;
-    } catch (error) {
-        console.error("解析時間段失敗:", slot1, slot2, error);
-        return false;
-    }
-};
-
-export const isTimeSlotAvailable = (person: Interviewer | Interviewee, targetSlot: string, scheduledInterviews: ScheduledInterview[]) => {
-    // 檢查是否在可用時段內
-    if (!Array.isArray(person.availability)) {
-        console.warn(`面試官 ${person.name} 的可用時段不是有效的陣列`, person.availability);
-        return false;
-    }
-    const available = person.availability.some((slot) => isOverlapping(slot, targetSlot) || isSameTimeSlot(slot, targetSlot));
-    const isInterviewer = "specialization" in person;
-
-    if (!available) return false;
-    if (!isInterviewer && person.select_count && person.select_count > 0) return false;
-    // 檢查是否已被安排在這個時段
-    const alreadyScheduled = scheduledInterviews.some((interview) => {
-        const slot = `${interview.startTime}/${interview.endTime}`;
-        const isOccupied = isOverlapping(slot, targetSlot);
-        return (
-            isOccupied &&
-            (isInterviewer
-                ? interview.interviewers.map((i) => i.id).includes(person.id)
-                : interview.interviewers.map((i) => i.id).includes(person.id))
-        );
-    });
-
-    return !alreadyScheduled;
+    const time1 = parseTimeSlot(slot1);
+    const time2 = parseTimeSlot(slot2);
+    return time1.start < time2.end && time2.start < time1.end;
 };
 
 // 獲取所有可能的時間段
@@ -285,28 +208,6 @@ export const getAllTimeSlots = (interviewers: Interviewer[], interviewees: Inter
     });
 
     return Array.from(allSlots);
-};
-
-// 計算每個面試官已分配的面試次數
-export const countInterviewerAssignments = (scheduledInterviews: ScheduledInterview[], interviewers: Interviewer[]) => {
-    const counts = new Map<string, number>();
-
-    // 初始化所有面試官的計數為0
-    interviewers.forEach((interviewer) => {
-        counts.set(interviewer.id, 0);
-    });
-
-    // 統計已分配的面試
-    scheduledInterviews.forEach((interview) => {
-        interview.interviewers
-            .map((i) => i.id)
-            .forEach((id) => {
-                const currentCount = counts.get(id) || 0;
-                counts.set(id, currentCount + 1);
-            });
-    });
-
-    return counts;
 };
 
 /**

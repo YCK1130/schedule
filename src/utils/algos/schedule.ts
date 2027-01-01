@@ -1,15 +1,14 @@
 import type { Interviewee, Interviewer } from "../../types";
-import type { PreprocessedSlots, ScheduleResult } from "../schedulerUtils";
+import type { ScheduleResult } from "../schedulerUtils";
 import { optimizedGreedyMatching } from "./greedy";
 
 export function scheduleInterviews(
     interviewers: Interviewer[],
     interviewees: Interviewee[],
-    groupRestrictions: Map<string, { min: number; max: number }>,
-    preprocessedSlots?: PreprocessedSlots
+    groupRestrictions: Map<string, { min: number; max: number }>
 ): ScheduleResult {
     try {
-        const { interviews, unmatched } = optimizedGreedyMatching(interviewers, interviewees, groupRestrictions, preprocessedSlots);
+        const { interviews, unmatched } = optimizedGreedyMatching(interviewers, interviewees, groupRestrictions);
         // console.log("排程結果：", interviews, unmatched);
         return { interviews, unmatched };
     } catch (error) {
