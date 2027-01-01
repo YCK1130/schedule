@@ -11,15 +11,19 @@ export default defineConfig({
     topLevelAwait()
   ],
   base: '/schedule/',
-  optimizeDeps: {
-    exclude: ['glpk-wasm']
-  },
   server: {
     headers: {
       'Cross-Origin-Opener-Policy': 'same-origin',
       'Cross-Origin-Embedder-Policy': 'require-corp',
       'Cache-Control': 'no-cache',
     },
+  },
+  optimizeDeps: {
+    // 只在 Worker 中使用，預先打包以免開發時第一次排程觸發整頁重新整理
+    include: ['highs'],
+  },
+  worker: {
+    format: 'es',
   },
   build: {
     chunkSizeWarningLimit: 1000,

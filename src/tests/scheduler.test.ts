@@ -1,31 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import Papa from "papaparse";
-import type { GroupRestriction, Interviewee, Interviewer } from "../types";
-import { scheduleInterviews } from "../utils/algos/schedule";
-import { formatData } from "../utils/fileUtils";
-import { checkConflict } from "../utils/schedulerUtils";
+import type { Interviewee, Interviewer } from "../types";
+import { scheduleGreedy } from "../utils/algos/schedule";
+import { check, person, slot, TEN, type Range } from "./helpers";
 
-type Range = [min: number, max: number];
-
-const person = (id: string, position: string, ...availability: string[]) => ({
-    id,
-    name: id,
-    email: "",
-    position,
-    availability,
-    origin_availability: [...availability],
-    input_availability: [...availability],
-});
-const slot = (start: string, end: string) => `2027-07-01T${start}:00/2027-07-01T${end}:00`;
-const TEN = slot("10:00", "11:00");
-
-const check = (interviewers: Record<string, Range>, interviewees: Record<string, Range>) => {
-    const toRestrictions = (ranges: Record<string, Range>): GroupRestriction[] =>
-        Object.entries(ranges).map(([targetPosition, [minCount, maxCount]]) => ({ minCount, maxCount, targetPosition, groupName: "" }));
-    return checkConflict({ interviewers: toRestrictions(interviewers), interviewees: toRestrictions(interviewees) });
-};
 const run = (
     interviewers: Interviewer[],
     interviewees: Interviewee[],
@@ -34,7 +12,7 @@ const run = (
 ) => {
     const { conflict, results } = check(interviewerLimits, intervieweeLimits);
     assert.equal(conflict, false);
-    return scheduleInterviews(interviewers, interviewees, results);
+    return scheduleGreedy(interviewers, interviewees, results);
 };
 const ids = (people: { id: string }[]) => people.map((p) => p.id).sort();
 
@@ -109,51 +87,3 @@ test("偵測互相衝突的限制", () => {
     assert.equal(check(all, { 所有: [1, 2], P: [2, 2], Q: [1, 1] }).conflict, false);
     assert.equal(check(all, { 所有: [3, 3], P: [1, 2] }).conflict, true);
 });
-
-// 直接從原始文字算出真正有空的範圍，不經過 formatTimeSlots，避免解析錯誤互相掩蓋
-const rawRanges = (raw: string): [number, number][] =>
-    raw.split(",").map((text) => {
-        const m = text.trim().match(/^(\d+)\/(\d+) (\d+):(\d+) - (?:(\d+)\/(\d+) )?(\d+):(\d+)$/);
-        assert.ok(m, `測試無法解析: ${text}`);
-        const year = new Date().getFullYear();
-        return [
-            new Date(year, +m[1] - 1, +m[2], +m[3], +m[4]).getTime(),
-            new Date(year, +(m[5] ?? m[1]) - 1, +(m[6] ?? m[2]), +m[7], +m[8]).getTime(),
-        ];
-    });
-
-for (const suffix of ["", "_2-3hr"]) {
-    test(`範例資料${suffix}：排程結果合法且可重現`, () => {
-        const load = (type: string) => {
-            const file = new URL(`../../public/samples/real/interview_schedule_${type}${suffix}.csv`, import.meta.url);
-            return formatData(Papa.parse<Record<string, string>>(readFileSync(file, "utf8"), { header: true, skipEmptyLines: "greedy" }).data);
-        };
-        const interviewers = load("interviewers");
-        const interviewees = load("interviewees");
-        const result = run(interviewers, interviewees, { 所有: [1, 3] }, { 所有: [3, 3] });
-        assert.ok(result.interviews.length > 0);
-
-        const ranges = new Map([...interviewers, ...interviewees].map((p) => [p.id, rawRanges(p["可面試時間"])]));
-        const busy = new Map<string, [number, number][]>();
-        const seen = new Set<string>();
-        for (const interview of result.interviews) {
-            const start = new Date(interview.startTime).getTime();
-            const end = new Date(interview.endTime).getTime();
-            assert.equal(interview.interviewees.length, 3);
-            assert.ok(interview.interviewers.length >= 1 && interview.interviewers.length <= 3);
-            for (const p of [...interview.interviewers, ...interview.interviewees]) {
-                assert.ok(ranges.get(p.id)!.some(([from, to]) => from <= start && end <= to), `${p.name} 在 ${interview.startTime} 沒空`);
-                const taken = busy.get(p.id) ?? [];
-                assert.ok(!taken.some(([from, to]) => from < end && start < to), `${p.name} 在 ${interview.startTime} 重複排場`);
-                busy.set(p.id, [...taken, [start, end]]);
-            }
-            for (const p of interview.interviewees) {
-                assert.ok(!seen.has(p.id), `${p.name} 被排了兩次`);
-                seen.add(p.id);
-            }
-        }
-        assert.equal(seen.size + result.unmatched.interviewees.length, interviewees.length);
-        console.log(`${suffix || "1hr"}: ${result.interviews.length} 場 ${seen.size} 人`);
-        assert.deepEqual(run(interviewers, interviewees, { 所有: [1, 3] }, { 所有: [3, 3] }), result);
-    });
-}

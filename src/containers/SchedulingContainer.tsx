@@ -20,7 +20,7 @@ const SchedulingContainer: React.FC = () => {
             {allDataLoaded && (
                 <Row className="fix-width-container">
                     <Col className="text-end">
-                        <button className="continue-btn" onClick={generateSchedule}>
+                        <button className="continue-btn" onClick={generateSchedule} disabled={loading}>
                             {loading ? (
                                 <div className="spinner-border spinner-border-sm" role="status" aria-hidden="true" />
                             ) : scheduledInterviews.length > 0 ? (

@@ -1,6 +1,6 @@
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { GroupRestriction, Interviewee, Interviewer, ScheduledInterview, UnmatchedResult } from "../types";
-import { scheduleInterviews } from "../utils/algos/schedule";
+import { runSchedule } from "../utils/algos/runSchedule";
 import { checkConflict } from "../utils/schedulerUtils";
 import { useDataSave } from "./DataContext";
 
@@ -32,7 +32,11 @@ export const SchedulingProvider: React.FC<{
     setUnmatchedResults: React.Dispatch<React.SetStateAction<UnmatchedResult | null>>;
     setLoading: React.Dispatch<React.SetStateAction<boolean>>;
 }> = ({ children, interviewers, interviewees, setScheduledInterviews, setUnmatchedResults, setLoading }) => {
-    const { setViewMode } = useDataSave();
+    const { setViewMode, setScheduleMethod } = useDataSave();
+
+    // 資料更換或元件卸載時，取消進行中的排程，避免舊結果覆蓋新資料
+    const cancelRef = useRef<() => void>(() => {});
+    useEffect(() => () => cancelRef.current(), [interviewers, interviewees]);
 
     // 使用一個新的狀態來儲存多個限制條件
     const [groupRestrictions, setGroupRestrictions] = useState<{
@@ -66,20 +70,14 @@ export const SchedulingProvider: React.FC<{
         console.debug("開始排程...");
         setLoading(true);
         setViewMode("scheduled")
-        // 使用 setTimeout 將計算過程放到下一個事件迴圈，使 React 有機會先渲染 loading 狀態
-        setTimeout(() => {
-            try {
-                const result = scheduleInterviews(interviewers, interviewees, checkResult.results);
-                console.debug("排程結果：", result);
-                setScheduledInterviews(result.interviews);
-                setUnmatchedResults(result.unmatched);
-            } catch (error) {
-                console.error("排程過程中發生錯誤:", error);
-            } finally {
-                setLoading(false);
-                console.debug("排程完成");
-            }
-        }, 0);
+        cancelRef.current();
+        cancelRef.current = runSchedule({ interviewers, interviewees, groupRestrictions: checkResult.results }, (result) => {
+            console.debug("排程結果：", result);
+            setScheduledInterviews(result.interviews);
+            setUnmatchedResults(result.unmatched);
+            setScheduleMethod(result.method);
+            setLoading(false);
+        });
     };
 
     const updateGroupRestriction = (groupId: string, restrictionIndex: number, restriction: Partial<GroupRestriction>) => {

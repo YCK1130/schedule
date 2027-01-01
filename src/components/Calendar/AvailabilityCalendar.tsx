@@ -15,13 +15,24 @@ const LoadingComponent = () => (
   </div>
 );
 
+const METHOD_LABELS = {
+    optimal: "最佳解",
+    timeLimit: "時間內找到的最佳結果",
+    greedy: "快速排程（未使用最佳化）",
+};
+
 const AvailabilityCalendar: React.FC = () => {
-    const { scheduledInterviews, unmatchedResults, viewMode, loading, setViewMode } = useDataSave();
+    const { scheduledInterviews, unmatchedResults, scheduleMethod, viewMode, loading, setViewMode } = useDataSave();
 
     return (
         <div className="calendar-container">
             <div className="calendar-header-section d-flex justify-content-between align-items-center">
-                <h5 className="m-0">{scheduledInterviews.length > 0 ? "面試時間表" : "可用時段總覽"}</h5>
+                <h5 className="m-0">
+                    {scheduledInterviews.length > 0 ? "面試時間表" : "可用時段總覽"}
+                    {scheduledInterviews.length > 0 && scheduleMethod && (
+                        <small className="text-muted ms-2 schedule-method">{METHOD_LABELS[scheduleMethod]}</small>
+                    )}
+                </h5>
 
                 {/* 添加視圖切換按鈕 */}
                 {scheduledInterviews.length > 0 && unmatchedResults && unmatchedResults.interviewees.length > 0 && (

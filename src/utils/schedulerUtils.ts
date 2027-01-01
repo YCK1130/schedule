@@ -1,6 +1,10 @@
 import type { GroupRestriction, GroupType, Interviewee, Interviewer, ScheduledInterview } from "../types";
 
+// optimal: 已證明最佳；timeLimit: 時間內找到的最好結果；greedy: 貪婪配對
+export type ScheduleMethod = "optimal" | "timeLimit" | "greedy";
+
 export interface ScheduleResult {
+    method: ScheduleMethod;
     interviews: ScheduledInterview[];
     unmatched: {
         interviewers: Interviewer[];

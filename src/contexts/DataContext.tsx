@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import type { GroupType, Interviewee, Interviewer, ScheduledInterview, UnmatchedResult, ViewMode } from "../types";
+import type { ScheduleMethod } from "../utils/schedulerUtils";
 import { getPositionsFromParticipants } from "../utils/positionUtils";
 import { floorToHalfHour } from "../utils/timeUtils";
 
@@ -39,6 +40,8 @@ interface DataSaveContextType {
     setScheduledInterviews: React.Dispatch<React.SetStateAction<ScheduledInterview[]>>;
     unmatchedResults: UnmatchedResult | null;
     setUnmatchedResults: React.Dispatch<React.SetStateAction<UnmatchedResult | null>>;
+    scheduleMethod: ScheduleMethod | null;
+    setScheduleMethod: React.Dispatch<React.SetStateAction<ScheduleMethod | null>>;
     preprocessedSlots: PreprocessedSlots;
     getSlotData: (date: Date, hour: number, minute: number) => SlotData | null;
     loading: boolean;
@@ -61,6 +64,7 @@ export const DataSaveProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const [scheduledInterviews, setScheduledInterviews] = useState<ScheduledInterview[]>([]);
     const [loading, setLoading] = useState<boolean>(false);
     const [unmatchedResults, setUnmatchedResults] = useState<UnmatchedResult | null>(null);
+    const [scheduleMethod, setScheduleMethod] = useState<ScheduleMethod | null>(null);
     const [viewMode, setViewMode] = useState<ViewMode>("unmatched");
     // 新增：用來存儲日期和時間範圍的計算結果
     const [displayInfo, setDisplayInfo] = useState({
@@ -284,6 +288,8 @@ export const DataSaveProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 interviewees,
                 scheduledInterviews,
                 unmatchedResults,
+                scheduleMethod,
+                setScheduleMethod,
                 dataLoaded,
                 displayInfo,
                 viewMode,

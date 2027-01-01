@@ -20,9 +20,9 @@ importers:
       file-saver:
         specifier: ^2.0.5
         version: 2.0.5
-      glpk-ts:
-        specifier: ^0.0.11
-        version: 0.0.11
+      highs:
+        specifier: 1.16.1
+        version: 1.16.1
       lodash:
         specifier: ^4.17.21
         version: 4.17.21
@@ -1231,12 +1231,6 @@ packages:
     resolution: {integrity: sha512-jhIXaOzy1sb8IyocaruWSn1TjmnBVs8Ayhcy83rmxNJ8q2uWKCAj3CnJY+KpGSXCueAPc0i05kVvVKtP1t9S3g==}
     engines: {node: '>=10'}
 
-  glpk-ts@0.0.11:
-    resolution: {integrity: sha512-EcARL3PHoWp9dTwGku1d4Kj7cYH7b7QgBbPz7N6/1LeHR843Mr5GxWA174POs0If8JWq4gPw0PxDntnitNKO+g==}
-
-  glpk-wasm@0.1.4:
-    resolution: {integrity: sha512-U9GGe+UMa72IPobxMInrpoKXnwEeLaRtyyeYTT48LhcN07w+hRga9OdWB0n0+qg89hQRIl15tqSHxQCfqI6cRQ==}
-
   gopd@1.2.0:
     resolution: {integrity: sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==}
     engines: {node: '>= 0.4'}
@@ -1258,6 +1252,10 @@ packages:
   hasown@2.0.2:
     resolution: {integrity: sha512-0hJU9SCPvmMzIBdZFqNPXWa6dqh7WdH0cII9y+CyS8rG3nL48Bclra9HmKhVVUHyPWNH5Y7xDwAB7bfgSjkUMQ==}
     engines: {node: '>= 0.4'}
+
+  highs@1.16.1:
+    resolution: {integrity: sha512-MNe2whLyIZ2RQNKmnnZ+8tpBRTudP3oYExR5cGMkeSzYlwqrmeRWCNaPEaT7JalnUGHpnu+I17EJRP6BvqJgpw==}
+    engines: {node: '>=18'}
 
   http-errors@2.0.0:
     resolution: {integrity: sha512-FtwrG/euBzaEjYeRqOgly7G0qviiXoJWnvEH2Z1plBdXgbyjv34pHTSb9zoeHMyDy33+DWy5Wt9Wo+TURtOYSQ==}
@@ -3026,12 +3024,6 @@ snapshots:
       merge2: 1.4.1
       slash: 3.0.0
 
-  glpk-ts@0.0.11:
-    dependencies:
-      glpk-wasm: 0.1.4
-
-  glpk-wasm@0.1.4: {}
-
   gopd@1.2.0: {}
 
   graceful-fs@4.2.11: {}
@@ -3045,6 +3037,8 @@ snapshots:
   hasown@2.0.2:
     dependencies:
       function-bind: 1.1.2
+
+  highs@1.16.1: {}
 
   http-errors@2.0.0:
     dependencies:
