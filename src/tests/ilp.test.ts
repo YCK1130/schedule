@@ -147,7 +147,7 @@ const rawRanges = (raw: string): [number, number][] =>
 
 const load = (type: string, suffix: string) => {
     const file = new URL(`../../public/samples/real/interview_schedule_${type}${suffix}.csv`, import.meta.url);
-    return formatData(Papa.parse<Record<string, string>>(readFileSync(file, "utf8"), { header: true, skipEmptyLines: "greedy" }).data);
+    return formatData<Interviewee & { 可面試時間: string }>(Papa.parse<Record<string, string>>(readFileSync(file, "utf8"), { header: true, skipEmptyLines: "greedy" }).data);
 };
 
 for (const suffix of ["", "_2-3hr"]) {

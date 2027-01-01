@@ -29,7 +29,7 @@ const FileUploader: React.FC = () => {
     };
 
     // 載入範例資料的處理函數
-    const handleLoadSampleData = async (type: string) => {
+    const handleLoadSampleData = async (type: GroupType) => {
         if (type === "interviewers") {
             await loadSampleData(type, setInterviewersFileName, onInterviewersLoaded);
         } else if (type === "interviewees") {
